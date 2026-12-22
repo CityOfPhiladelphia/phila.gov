@@ -40,7 +40,7 @@ if ( class_exists( 'RWMB_Field' ) ) {
 
       $post_id = false;
   
-      if ( $pagenow =='edit.php' ) return $field; 
+      if ( $pagenow =='edit.php' ) return parent::normalize( $field ); 
 
       $post_status = RWMB_Unit_Field::is_edit_page('new');
       
@@ -56,12 +56,12 @@ if ( class_exists( 'RWMB_Field' ) ) {
       } elseif ( isset( $_POST['post_ID'] ) ) {
         $post_id = intval( $_POST['post_ID'] );
       }else{
-        return $field;
+        return parent::normalize( $field );
       }
 
       $categories = (array) get_the_category($post_id);
 
-      if (empty($categories)) return $field;
+      if (empty($categories)) return parent::normalize( $field );
 
       foreach ( (array) get_the_category($post->ID) as $cat ) {
 
