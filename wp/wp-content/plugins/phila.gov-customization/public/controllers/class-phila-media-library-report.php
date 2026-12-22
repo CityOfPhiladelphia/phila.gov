@@ -41,8 +41,9 @@ class Phila_Media_Library_Report_Controller
    */
   public function get_items($request)
   {
-    $page = isset($request['page']) ? (int) $request['page'] : 1; // Default to page 1
+    $page = isset($request['page']) ? max(1, (int) $request['page']) : 1; // Default to page 1
     $per_page = isset($request['per_page']) ? (int) $request['per_page'] : 100; // Default to 100 items per page
+    $per_page = ($per_page < 1) ? 100 : min($per_page, 3000); // Keep within a safe range
     $media_owner = isset($request['media_owner']) ? $request['media_owner'] : null; // Get media_owner parameter
     $start_date = isset($request['start_date']) ? sanitize_text_field($request['start_date']) : null; // Get start_date parameter
     $end_date = isset($request['end_date']) ? sanitize_text_field($request['end_date']) : null; // Get end_date parameter
@@ -96,27 +97,24 @@ class Phila_Media_Library_Report_Controller
         );
     }
 
-    $posts = get_posts($args);
+    $query = new WP_Query($args);
+    $posts = $query->posts;
 
     $data = array();
-
-    if (empty($posts)) {
-        return rest_ensure_response($data); // Return empty array if no posts are found
-    }
 
     foreach ($posts as $post) {
         $response = $this->prepare_item_for_response($post, $request);
         $data[]   = $this->prepare_response_for_collection($response);
     }
 
-    // Add meta information to the response.
-    $total_posts = wp_count_posts('attachment')->inherit; // Count total media items
-    $total_pages = ceil($total_posts / $per_page); // Calculate total pages
+    // Totals reflect the active filters, not every attachment.
+    $total_posts = (int) $query->found_posts;
+    $total_pages = (int) ceil($total_posts / $per_page);
 
     $response = rest_ensure_response($data);
     $response->header('X-WP-Total', $total_posts); // Total items
     $response->header('X-WP-TotalPages', $total_pages); // Total pages
-    
+
 
     return $response;
   }
@@ -131,8 +129,9 @@ class Phila_Media_Library_Report_Controller
     $id = (int) $request['id'];
     $post = get_post($id);
 
-    if (empty($post)) {
-      return rest_ensure_response(array());
+    // Only expose media items; anything else is treated as not found.
+    if (empty($post) || $post->post_type !== 'attachment') {
+      return new WP_Error('rest_not_found', __('Media item not found.', 'phila-gov'), array('status' => 404));
     }
 
     $response = $this->prepare_item_for_response($post, $request);
@@ -174,6 +173,7 @@ class Phila_Media_Library_Report_Controller
                 : array()
             )
         ),
+        'media_type'   => is_wp_error($types = wp_get_post_terms($post->ID, 'media_type', array('fields' => 'slugs'))) ? array() : $types,
         'uploaded_by'  => get_the_author_meta('display_name', $post->post_author),
         'updated_at'   => date('Y-m-d', strtotime(get_post_modified_time('c', false, $post))), // Date only
         'backend_url'  => "https://admin.phila.gov/wp-admin/post.php?post=$post->ID&action=edit",
@@ -276,6 +276,14 @@ class Phila_Media_Library_Report_Controller
             ),
             'media_owner' => array(
                 'description' => __('Categories assigned to the object.', 'phila-gov'),
+                'type'        => 'array',
+                'items'       => array(
+                    'type' => 'string',
+                ),
+                'readonly'    => true,
+            ),
+            'media_type' => array(
+                'description' => __('Media type terms assigned to the object.', 'phila-gov'),
                 'type'        => 'array',
                 'items'       => array(
                     'type' => 'string',
